@@ -1,0 +1,55 @@
+name: Create tag on push to main
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  create-tag:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository (fetch tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Determine next semver patch tag
+        id: next_tag
+        run: |
+          git fetch --tags
+          LATEST=$(git tag --list "v*" --sort=-v:refname | head -n1)
+          echo "Latest tag: $LATEST"
+          if [ -z "$LATEST" ]; then
+            NEXT="v0.1.0"
+          else
+            VER=${LATEST#v}
+            IFS='.' read -r MA MI PA <<< "$VER"
+            if [ -z "$PA" ]; then
+              PA=0
+            fi
+            PA=$((PA + 1))
+            NEXT="v${MA}.${MI}.${PA}"
+          fi
+          echo "next_tag=$NEXT" >> $GITHUB_OUTPUT
+
+      - name: Create and push tag
+        if: ${{ steps.next_tag.outputs.next_tag != '' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG=${{ steps.next_tag.outputs.next_tag }}
+          echo "Creating tag $TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # avoid failure if tag already exists
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists, skipping"
+            exit 0
+          fi
+          git tag -a "$TAG" -m "Release $TAG"
+          git push origin "$TAG"
+
+      - name: Output created tag
+        run: echo "Created tag: ${{ steps.next_tag.outputs.next_tag }}"

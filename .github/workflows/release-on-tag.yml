@@ -1,0 +1,93 @@
+name: Build & Release on tag
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Download fixed ffmpeg
+        run: python scripts\download_ffmpeg.py
+
+      - name: Build exe with PyInstaller
+        run: |
+          pyinstaller --onefile --noconsole --add-data "ffmpeg;ffmpeg" --name mp4_size_reducer src\app.py
+
+      - name: Generate release notes
+        id: generate_notes
+        shell: bash
+        run: |
+          # find previous tag (if any) and list commits since then
+          PREV_TAG=$(git for-each-ref --sort=-creatordate --format '%(refname:strip=2)' refs/tags | sed -n '2p' || true)
+          if [ -z "$PREV_TAG" ]; then
+            NOTES=$(git log --pretty=format:"- %s (%an)" --no-merges)
+          else
+            NOTES=$(git log ${PREV_TAG}..HEAD --pretty=format:"- %s (%an)" --no-merges)
+          fi
+          echo "releasenotes<<EOF" >> $GITHUB_OUTPUT
+          echo "$NOTES" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Compute SHA256 (PowerShell)
+        shell: powershell
+        run: |
+          $file = 'dist\mp4_size_reducer.exe'
+          if (-not (Test-Path $file)) { Write-Error "Expected $file not found"; exit 1 }
+          $hash = Get-FileHash -Path $file -Algorithm SHA256
+          $hash.Hash | Out-File -FilePath dist\mp4_size_reducer.exe.sha256 -Encoding ascii
+          Write-Output "SHA256: $($hash.Hash)"
+
+      - name: Create GitHub Release
+        id: create_release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.ref_name }}
+          release_name: ${{ github.ref_name }}
+          body: |
+            Automated release for ${{ github.ref_name }}
+
+            Changelog:
+            ${{ steps.generate_notes.outputs.releasenotes }}
+
+            SHA256: attached as mp4_size_reducer.exe.sha256
+
+            Note: This release includes the ffmpeg binary downloaded from GyanD/codexffmpeg. Ensure compliance with ffmpeg licensing when redistributing.
+
+      - name: Upload executable
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outputs.upload_url }}
+          asset_path: dist/mp4_size_reducer.exe
+          asset_name: mp4_size_reducer.exe
+          asset_content_type: application/octet-stream
+
+      - name: Upload sha256
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outputs.upload_url }}
+          asset_path: dist/mp4_size_reducer.exe.sha256
+          asset_name: mp4_size_reducer.exe.sha256
+          asset_content_type: text/plain
