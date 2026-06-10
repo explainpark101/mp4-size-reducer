@@ -1,0 +1,40 @@
+name: Build Windows executable
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Download fixed ffmpeg
+        run: |
+          python scripts\download_ffmpeg.py
+
+      - name: Build with PyInstaller
+        run: |
+          pyinstaller --onefile --noconsole --add-data "ffmpeg;ffmpeg" --name mp4_size_reducer src\app.py
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mp4_size_reducer-windows
+          path: dist/mp4_size_reducer.exe

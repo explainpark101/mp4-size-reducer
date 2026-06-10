@@ -1,0 +1,12 @@
+[project]
+name = "mp4-size-reducer"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "py7zr>=0.20.0",
+    "pyinstaller>=5.0",
+    "requests>=2.0.0",
+    "tqdm>=4.0.0",
+]
